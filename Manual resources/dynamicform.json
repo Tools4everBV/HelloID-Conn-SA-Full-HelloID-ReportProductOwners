@@ -23,11 +23,11 @@
                                                              },
                                                              {
                                                                  "headerName":  "Categories",
-                                                                 "field":  "categories"
+                                                                 "field":  "Categories"
                                                              },
                                                              {
-                                                                 "headerName":  "Managed By Group",
-                                                                 "field":  "ManagedByGroup"
+                                                                 "headerName":  "Resource Owner Group Name",
+                                                                 "field":  "ResourceOwnerGroupName"
                                                              }
                                                          ],
                                              "height":  300,
@@ -42,7 +42,8 @@
                                                                    }
                                                      },
                                 "useFilter":  true,
-                                "useDefault":  false
+                                "useDefault":  false,
+                                "allowCsvDownload":  false
                             },
         "type":  "grid",
         "summaryVisibility":  "Show",
@@ -51,7 +52,7 @@
         "requiresDataSource":  true
     },
     {
-        "key":  "grid",
+        "key":  "productOwners",
         "templateOptions":  {
                                 "label":  "Product owners",
                                 "required":  false,
@@ -70,8 +71,8 @@
                                                                  "field":  "firstName"
                                                              },
                                                              {
-                                                                 "headerName":  "Lastname",
-                                                                 "field":  "lastname"
+                                                                 "headerName":  "Last Name",
+                                                                 "field":  "lastName"
                                                              }
                                                          ],
                                              "height":  300,
@@ -91,39 +92,25 @@
                                                                    }
                                                      },
                                 "useFilter":  true,
-                                "useDefault":  false
+                                "useDefault":  false,
+                                "allowCsvDownload":  true
                             },
         "type":  "grid",
-        "summaryVisibility":  "Hide element",
+        "summaryVisibility":  "Show",
         "requiresTemplateOptions":  true,
         "requiresKey":  true,
         "requiresDataSource":  true
     },
     {
-        "key":  "exportOptions",
+        "key":  "textInput",
         "templateOptions":  {
-                                "label":  "Export options (local export on HelloID Agent server)",
-                                "useObjects":  true,
-                                "options":  [
-                                                {
-                                                    "value":  "none",
-                                                    "label":  "Export nothing"
-                                                },
-                                                {
-                                                    "value":  "selected",
-                                                    "label":  "Export selected product"
-                                                },
-                                                {
-                                                    "value":  "all",
-                                                    "label":  "Export all products"
-                                                }
-                                            ],
-                                "required":  true
+                                "label":  "Reporting only",
+                                "required":  true,
+                                "minLength":  1,
+                                "readonly":  true
                             },
-        "type":  "radio",
-        "defaultValue":  "",
+        "type":  "input",
         "summaryVisibility":  "Show",
-        "textOrLabel":  "label",
         "requiresTemplateOptions":  true,
         "requiresKey":  true,
         "requiresDataSource":  false

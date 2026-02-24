@@ -1,0 +1,22 @@
+[
+    {
+        "key":  "Name",
+        "type":  0
+    },
+    {
+        "key":  "Categories",
+        "type":  0
+    },
+    {
+        "key":  "Guid",
+        "type":  0
+    },
+    {
+        "key":  "ResourceOwnerGroupName",
+        "type":  0
+    },
+    {
+        "key":  "ResourceOwnerGroupGuid",
+        "type":  0
+    }
+]
