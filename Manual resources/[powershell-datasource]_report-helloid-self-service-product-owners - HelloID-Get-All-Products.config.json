@@ -1,4 +1,4 @@
 {
     "name":  "report-helloid-self-service-product-owners | HelloID-Get-All-Products",
-    "runInCloud":  false
+    "runInCloud":  true
 }
