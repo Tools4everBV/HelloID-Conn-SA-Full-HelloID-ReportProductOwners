@@ -193,12 +193,15 @@ try {
                 $uri = ($baseUrl + "/api/v1/users")
                 $users = Invoke-HelloIDRestMethod -Method Get -Uri $uri -Headers $headers -ContentType "application/json" -Verbose:$false -UsePaging $true
                     
-                # Create hasTable with all HelloID users
+                # Create hashTable with all HelloID users
                 $hidUserHashtable = @{}
                 foreach ($u in $users) {
-                    $hidUserHashtable.Add($u.userGuid, @{username = $u.username; firstName = $u.firstName; lastName = $u.lastName; contactEmail = $u.contactEmail})
+                    $hidUserHashtable.Add($u.userGuid, $u)
                 }
                     
+                # Filter deleted or disabled users from group members
+                $members = $members | Where-Object { -not $hidUserHashtable.$_.isDeleted -and $hidUserHashtable.$_.isEnabled }
+
                 foreach ($userGuid in $members) {
                     $returnObject = @{username = $hidUserHashtable.$userGuid.username; firstName = $hidUserHashtable.$userGuid.firstName; lastName = $hidUserHashtable.$userGuid.lastName; email = $hidUserHashtable.$userGuid.contactEmail }
                     Write-output $returnObject

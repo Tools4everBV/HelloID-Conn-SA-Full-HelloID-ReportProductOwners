@@ -9,7 +9,7 @@ _HelloID-Conn-SA-Full-HelloID-ReportProductOwners_ is a template designed for us
 
 This HelloID Service Automation Delegated Form provides a report containing the members of a HelloID Self Service product owner group. The following options are available:
  1. Select one of the available HelloID Self Service Products
- 2. The members of the Resource Owner group are shown
+ 2. The members of the Resource Owner group are shown that are not disabled or deleted
  3. Download the report data to CSV format
 
 ## Getting started
