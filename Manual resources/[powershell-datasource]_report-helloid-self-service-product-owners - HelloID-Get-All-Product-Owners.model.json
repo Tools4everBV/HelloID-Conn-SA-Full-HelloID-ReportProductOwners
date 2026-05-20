@@ -1,6 +1,6 @@
 [
     {
-        "key":  "lastname",
+        "key":  "username",
         "type":  0
     },
     {
@@ -12,7 +12,7 @@
         "type":  0
     },
     {
-        "key":  "username",
+        "key":  "lastName",
         "type":  0
     }
 ]

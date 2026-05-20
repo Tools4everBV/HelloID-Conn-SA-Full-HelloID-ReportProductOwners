@@ -6,8 +6,8 @@
 $portalUrl = "https://CUSTOMER.helloid.com"
 $apiKey = "API_KEY"
 $apiSecret = "API_SECRET"
-$delegatedFormAccessGroupNames = @("Users") #Only unique names are supported. Groups must exist!
-$delegatedFormCategories = @("HelloID","Reporting","Mailbox Reporting") #Only unique names are supported. Categories will be created if not exists
+$delegatedFormAccessGroupNames = @("") #Only unique names are supported. Groups must exist!
+$delegatedFormCategories = @("Reporting","HelloID") #Only unique names are supported. Categories will be created if not exists
 $script:debugLogging = $false #Default value: $false. If $true, the HelloID resource GUIDs will be shown in the logging
 $script:duplicateForm = $false #Default value: $false. If $true, the HelloID resource names will be changed to import a duplicate Form
 $script:duplicateFormSuffix = "_tmp" #the suffix will be added to all HelloID resource names to generate a duplicate form with different resource names
@@ -38,15 +38,6 @@ portalApiSecret
 '@ 
 $tmpValue = "" 
 $globalHelloIDVariables.Add([PSCustomObject]@{name = $tmpName; value = $tmpValue; secret = "True"});
-
-#Global variable #4 >> HIDreportFolder
-$tmpName = @'
-HIDreportFolder
-'@ 
-$tmpValue = @'
-C:\HIDreports
-'@ 
-$globalHelloIDVariables.Add([PSCustomObject]@{name = $tmpName; value = $tmpValue; secret = "False"});
 
 
 #make sure write-information logging is visual
@@ -185,6 +176,7 @@ function Invoke-HelloIDDatasource {
         [parameter()][String][AllowEmptyString()]$DatasourcePsScript,        
         [parameter()][String][AllowEmptyString()]$DatasourceInput,
         [parameter()][String][AllowEmptyString()]$AutomationTaskGuid,
+        [parameter()][String][AllowEmptyString()]$DatasourceRunInCloud,
         [parameter(Mandatory)][Ref]$returnObject
     )
 
@@ -211,6 +203,7 @@ function Invoke-HelloIDDatasource {
                 value              = (ConvertFrom-Json-WithEmptyArray($DatasourceStaticValue));
                 script             = $DatasourcePsScript;
                 input              = (ConvertFrom-Json-WithEmptyArray($DatasourceInput));
+                runInCloud         = $DatasourceRunInCloud;
             }
             $body = ConvertTo-Json -InputObject $body -Depth 100
       
@@ -345,157 +338,490 @@ foreach ($item in $globalHelloIDVariables) {
 
 
 <# Begin: HelloID Data sources #>
-<# Begin: DataSource "HID-generate-table-report-products-get-product-owners" #>
+<# Begin: DataSource "report-helloid-self-service-product-owners | HelloID-Get-All-Product-Owners" #>
 $tmpPsScript = @'
-try {
-    #HelloID variables
-    $apiKey = $portalApiKey
-    $apiSecret = $portalApiSecret
+#######################################################################
+# Template: HelloID SA Powershell data source
+# Name: report-helloid-self-service-product-owners | HelloID-Get-All-Product-Owners
+# Date: 24-02-2026
+#######################################################################
 
+# For basic information about powershell data sources see:
+# https://docs.helloid.com/en/service-automation/dynamic-forms/data-sources/powershell-data-sources.html
+
+# Service automation variables:
+# https://docs.helloid.com/en/service-automation/service-automation-variables.html
+
+#region init
+
+$VerbosePreference = "SilentlyContinue"
+$InformationPreference = "Continue"
+$WarningPreference = "Continue"
+
+# global variables (Automation --> Variable library):
+$apiKey = $portalApiKey
+$apiSecret = $portalApiSecret
+$baseUrl = $portalBaseUrl
+
+# variables configured in form:
+$groupName = $datasource.selectedProduct.ResourceOwnerGroupName
+$groupId = $datasource.selectedProduct.ResourceOwnerGroupGuid
+$productName = $datasource.selectedProduct.Name
+
+#endregion init
+
+#region functions
+function Invoke-HelloIDRestMethod {
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Method,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Uri,
+
+        [object]
+        $Body,
+
+        [string]
+        $ContentType = "application/json",
+
+        [Parameter(Mandatory)]
+        [System.Collections.IDictionary]
+        $Headers,
+
+        [Parameter()]
+        [Boolean]
+        $UsePaging = $false,
+
+        [Parameter()]
+        [Int]
+        $Skip = 0,
+
+        [Parameter()]
+        [Int]
+        $Take = 1000,
+
+        [Parameter()]
+        [Int]
+        $TimeoutSec = 60
+    )
+
+    process {
+        try {
+            $splatParams = @{
+                Uri             = $Uri
+                Headers         = $Headers
+                Method          = $Method
+                ContentType     = $ContentType
+                TimeoutSec      = 60
+                UseBasicParsing = $true
+                Verbose         = $false
+                ErrorAction     = "Stop"
+            }
+
+            if ($Body) {
+                Write-Information "Adding body to request in utf8 byte encoding"
+                $splatParams["Body"] = ([System.Text.Encoding]::UTF8.GetBytes($Body))
+            }
+
+            if ($UsePaging -eq $true) {
+                $result = [System.Collections.ArrayList]@()
+                $startUri = $splatParams.Uri
+                do {
+                    $splatParams["Uri"] = $startUri + "?take=$($take)&skip=$($skip)"
+                    $response = (Invoke-RestMethod @splatParams)
+                    if ([bool]($response.PSobject.Properties.name -eq "data")) {
+                        $response = $response.data
+                    }
+                    if ($response -is [array]) {
+                        [void]$result.AddRange($response)
+                    }
+                    else {
+                        [void]$result.Add($response)
+                    }
+
+                    $skip += $take
+                } while (($response | Measure-Object).Count -eq $take)
+            }
+            else {
+                $result = Invoke-RestMethod @splatParams
+            }
+
+            Write-Output $result
+        }
+        catch {
+            throw $_
+        }
+    }
+}
+
+function Resolve-HelloIDError {
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [object]
+        $ErrorObject
+    )
+    process {
+        $httpErrorObj = [PSCustomObject]@{
+            ScriptLineNumber = $ErrorObject.InvocationInfo.ScriptLineNumber
+            Line             = $ErrorObject.InvocationInfo.Line
+            ErrorDetails     = $ErrorObject.Exception.Message
+            FriendlyMessage  = $ErrorObject.Exception.Message
+        }
+        if (-not [string]::IsNullOrEmpty($ErrorObject.ErrorDetails.Message)) {
+            $httpErrorObj.ErrorDetails = $ErrorObject.ErrorDetails.Message
+        }
+        elseif ($ErrorObject.Exception.GetType().FullName -eq "System.Net.WebException") {
+            if ($null -ne $ErrorObject.Exception.Response) {
+                $streamReaderResponse = [System.IO.StreamReader]::new($ErrorObject.Exception.Response.GetResponseStream()).ReadToEnd()
+                if (-not [string]::IsNullOrEmpty($streamReaderResponse)) {
+                    $httpErrorObj.ErrorDetails = $streamReaderResponse
+                }
+            }
+        }
+        try {
+            $errorDetailsObject = ($httpErrorObj.ErrorDetails | ConvertFrom-Json)
+            # error message can be either in [resultMsg] or [message]
+            if ([bool]($errorDetailsObject.PSobject.Properties.name -eq "resultMsg")) {
+                $httpErrorObj.FriendlyMessage = $errorDetailsObject.resultMsg
+            }
+            elseif ([bool]($errorDetailsObject.PSobject.Properties.name -eq "message")) {
+                $httpErrorObj.FriendlyMessage = $errorDetailsObject.message
+            }
+        }
+        catch {
+            $httpErrorObj.FriendlyMessage = $httpErrorObj.ErrorDetails
+        }
+        Write-Output $httpErrorObj
+    }
+}
+#endregion functions
+
+#region lookup
+try {
     # Create authorization headers with HelloID API key
-    $pair = "$apiKey" + ":" + "$apiSecret"
+    $actionMessage = "creating authorization headers with HelloID API key"
+    Write-Information $actionMessage
+
+    $pair = "$($apiKey):$($apiSecret)"
     $bytes = [System.Text.Encoding]::ASCII.GetBytes($pair)
     $base64 = [System.Convert]::ToBase64String($bytes)
     $key = "Basic $base64"
-    $headers = @{"authorization" = $Key}
-    # Define specific endpoint URI
-    if($PortalBaseUrl.EndsWith("/") -eq $false){
-        $PortalBaseUrl = $PortalBaseUrl + "/"
-    }    
+    $headers = @{"authorization" = $Key }
 
-    try {
-        $groupName = $datasource.selectedProduct.ManagedByGroup
-        $productName = $datasource.selectedProduct.Name
+    Write-Information "Created authorization headers with HelloID API key"
+    
+    $actionMessage = "searching for product [$productName] owners [$groupName]"
+    Write-Information $actionMessage
 
-        Write-information "Searching for product [$productName] owners [$groupName]"
-        
-        if(-not [String]::IsNullOrEmpty($groupName)) {
-            $uri = ($PortalBaseUrl +"api/v1/groups/$groupName")
-            $response = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers -ContentType "application/json" -Verbose:$false
+    
+    if (-not [String]::IsNullOrEmpty($groupId)) {
+        $uri = ($baseUrl + "/api/v1/groups/$groupId")
+        $response = Invoke-HelloIDRestMethod -Method Get -Uri $uri -Headers $headers -ContentType "application/json" -Verbose:$false
 
-            if(-not [String]::IsNullOrEmpty($response.groupGuid)){
-                $members = $response.users
-                $membersCount = @($members).Count
+        if (-not [String]::IsNullOrEmpty($response.groupGuid)) {
+            $members = $response.users
+            $membersCount = @($members).Count
 
-                Write-information "Product owners (user count): $membersCount"
+            Write-information "Product owners (user count): $membersCount"
 
-                if($membersCount -gt 0){
-                    # Lets get all HelloID Users
-                    $skip = 0
-                    $take = 100
-                    $userCount = 1  #fake initial user count to get into the loop
+            if ($membersCount -gt 0) {
+                $uri = ($baseUrl + "/api/v1/users")
+                $users = Invoke-HelloIDRestMethod -Method Get -Uri $uri -Headers $headers -ContentType "application/json" -Verbose:$false -UsePaging $true
                     
-                    while($userCount -gt 0) {
-                        $tmpUsers = $null
-                        $uri = ($PortalBaseUrl +"api/v1/users?enabled=true&skip=$skip&take=$take")
-                        $tmpUsers = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers -ContentType "application/json" -Verbose:$false
-                        
-                        $skip += $take
-                        $userCount = @($tmpUsers).Count
-                        $hidUsers += $tmpUsers
-                    }
+                # Create hashTable with all HelloID users
+                $hidUserHashtable = @{}
+                foreach ($u in $users) {
+                    $hidUserHashtable.Add($u.userGuid, $u)
+                }
                     
-                    $userCount = @($hidUsers).Count
-                    $userCount
-                    
-                    # Create hasTable with all HelloID users
-                    $hidUserHashtable = @{}
-                    foreach($hidUser in $hidUsers){
-                        $null = $hidUserHashtable.Add($hidUser.userGUID, $hidUser)
-                    }
-                    
-                    foreach($userGuid in $members) {
-                        $returnObject = @{username = $hidUserHashtable.$userGuid.username; firstName = $hidUserHashtable.$userGuid.firstName; lastname = $hidUserHashtable.$userGuid.lastName; email = $hidUserHashtable.$userGuid.contactEmail}
-                        Write-output $returnObject
-                    }
-                } else {
-                    return
+                # Filter deleted or disabled users from group members
+                $members = $members | Where-Object { -not $hidUserHashtable.$_.isDeleted -and $hidUserHashtable.$_.isEnabled }
+
+                foreach ($userGuid in $members) {
+                    $returnObject = @{username = $hidUserHashtable.$userGuid.username; firstName = $hidUserHashtable.$userGuid.firstName; lastName = $hidUserHashtable.$userGuid.lastName; email = $hidUserHashtable.$userGuid.contactEmail }
+                    Write-output $returnObject
                 }
             }
-        }       
-    } catch {
-        return
+            else {
+                return
+            }
+        }
+    }       
+}
+catch {
+    $ex = $_
+    if ($ex.Exception.GetType().FullName -eq "Microsoft.PowerShell.Commands.HttpResponseException" -or
+        $ex.Exception.GetType().FullName -eq "System.Net.WebException") {
+        $errorObj = Resolve-HelloIDError -ErrorObject $ex
+        Write-Warning "Error at Line [$($errorObj.ScriptLineNumber)]: $($errorObj.Line). Error: $($errorObj.ErrorDetails)"
+        Write-Error "Error $($actionMessage). Error: $($errorObj.FriendlyMessage)"
     }
-
-} catch {
-    Write-error "Searching for product [$productName] owners [$groupName]. Error: $($_.Exception.Message)"
+    else {
+        Write-Warning "Error at Line [$($ex.InvocationInfo.ScriptLineNumber)]: $($ex.InvocationInfo.Line). Error: $($ex.Exception.Message)"
+        Write-Error "Error $($actionMessage). Error: $($ex.Exception.Message)"
+    }
     return
 }
+#endregion lookup
 '@ 
 $tmpModel = @'
-[{"key":"lastname","type":0},{"key":"firstName","type":0},{"key":"email","type":0},{"key":"username","type":0}]
+[{"key":"username","type":0},{"key":"firstName","type":0},{"key":"email","type":0},{"key":"lastName","type":0}]
 '@ 
 $tmpInput = @'
 [{"description":"","translateDescription":false,"inputFieldType":1,"key":"selectedProduct","type":0,"options":1}]
 '@ 
 $dataSourceGuid_1 = [PSCustomObject]@{} 
 $dataSourceGuid_1_Name = @'
-HID-generate-table-report-products-get-product-owners
+report-helloid-self-service-product-owners | HelloID-Get-All-Product-Owners
 '@ 
-Invoke-HelloIDDatasource -DatasourceName $dataSourceGuid_1_Name -DatasourceType "4" -DatasourceInput $tmpInput -DatasourcePsScript $tmpPsScript -DatasourceModel $tmpModel -returnObject ([Ref]$dataSourceGuid_1) 
-<# End: DataSource "HID-generate-table-report-products-get-product-owners" #>
+Invoke-HelloIDDatasource -DatasourceName $dataSourceGuid_1_Name -DatasourceType "4" -DatasourceInput $tmpInput -DatasourcePsScript $tmpPsScript -DatasourceModel $tmpModel -DataSourceRunInCloud "True" -returnObject ([Ref]$dataSourceGuid_1) 
+<# End: DataSource "report-helloid-self-service-product-owners | HelloID-Get-All-Product-Owners" #>
 
-<# Begin: DataSource "HID-generate-table-report-products-all-products" #>
+<# Begin: DataSource "report-helloid-self-service-product-owners | HelloID-Get-All-Products" #>
 $tmpPsScript = @'
-try {
-    #HelloID variables
-    $apiKey = $portalApiKey
-    $apiSecret = $portalApiSecret
+#######################################################################
+# Template: HelloID SA Powershell data source
+# Name: report-helloid-self-service-product-owners | HelloID-Get-All-Products
+# Date: 24-02-2026
+#######################################################################
 
+# For basic information about powershell data sources see:
+# https://docs.helloid.com/en/service-automation/dynamic-forms/data-sources/powershell-data-sources.html
+
+# Service automation variables:
+# https://docs.helloid.com/en/service-automation/service-automation-variables.html
+
+#region init
+
+$VerbosePreference = "SilentlyContinue"
+$InformationPreference = "Continue"
+$WarningPreference = "Continue"
+
+# global variables (Automation --> Variable library):
+$apiKey = $portalApiKey
+$apiSecret = $portalApiSecret
+$baseUrl = $portalBaseUrl
+
+# variables configured in form:
+# $formValue1 = $datasource.<formElementKey>.<value>
+# $formValue2 = $datasource.<formElementKey>
+
+#endregion init
+
+#region functions
+function Invoke-HelloIDRestMethod {
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Method,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Uri,
+
+        [object]
+        $Body,
+
+        [string]
+        $ContentType = "application/json",
+
+        [Parameter(Mandatory)]
+        [System.Collections.IDictionary]
+        $Headers,
+
+        [Parameter()]
+        [Boolean]
+        $UsePaging = $false,
+
+        [Parameter()]
+        [Int]
+        $Skip = 0,
+
+        [Parameter()]
+        [Int]
+        $Take = 1000,
+
+        [Parameter()]
+        [Int]
+        $TimeoutSec = 60
+    )
+
+    process {
+        try {
+            $splatParams = @{
+                Uri             = $Uri
+                Headers         = $Headers
+                Method          = $Method
+                ContentType     = $ContentType
+                TimeoutSec      = 60
+                UseBasicParsing = $true
+                Verbose         = $false
+                ErrorAction     = "Stop"
+            }
+
+            if ($Body) {
+                Write-Information "Adding body to request in utf8 byte encoding"
+                $splatParams["Body"] = ([System.Text.Encoding]::UTF8.GetBytes($Body))
+            }
+
+            if ($UsePaging -eq $true) {
+                $result = [System.Collections.ArrayList]@()
+                $startUri = $splatParams.Uri
+                do {
+                    $splatParams["Uri"] = $startUri + "?take=$($take)&skip=$($skip)"
+                    $response = (Invoke-RestMethod @splatParams)
+                    if ([bool]($response.PSobject.Properties.name -eq "data")) {
+                        $response = $response.data
+                    }
+                    if ($response -is [array]) {
+                        [void]$result.AddRange($response)
+                    }
+                    else {
+                        [void]$result.Add($response)
+                    }
+        
+                    $skip += $take
+                } while (($response | Measure-Object).Count -eq $take)
+            }
+            else {
+                $result = Invoke-RestMethod @splatParams
+            }
+
+            Write-Output $result
+        }
+        catch {
+            throw $_
+        }
+    }
+}
+
+function Resolve-HelloIDError {
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [object]
+        $ErrorObject
+    )
+    process {
+        $httpErrorObj = [PSCustomObject]@{
+            ScriptLineNumber = $ErrorObject.InvocationInfo.ScriptLineNumber
+            Line             = $ErrorObject.InvocationInfo.Line
+            ErrorDetails     = $ErrorObject.Exception.Message
+            FriendlyMessage  = $ErrorObject.Exception.Message
+        }
+        if (-not [string]::IsNullOrEmpty($ErrorObject.ErrorDetails.Message)) {
+            $httpErrorObj.ErrorDetails = $ErrorObject.ErrorDetails.Message
+        }
+        elseif ($ErrorObject.Exception.GetType().FullName -eq "System.Net.WebException") {
+            if ($null -ne $ErrorObject.Exception.Response) {
+                $streamReaderResponse = [System.IO.StreamReader]::new($ErrorObject.Exception.Response.GetResponseStream()).ReadToEnd()
+                if (-not [string]::IsNullOrEmpty($streamReaderResponse)) {
+                    $httpErrorObj.ErrorDetails = $streamReaderResponse
+                }
+            }
+        }
+        try {
+            $errorDetailsObject = ($httpErrorObj.ErrorDetails | ConvertFrom-Json)
+            # error message can be either in [resultMsg] or [message]
+            if ([bool]($errorDetailsObject.PSobject.Properties.name -eq "resultMsg")) {
+                $httpErrorObj.FriendlyMessage = $errorDetailsObject.resultMsg
+            }
+            elseif ([bool]($errorDetailsObject.PSobject.Properties.name -eq "message")) {
+                $httpErrorObj.FriendlyMessage = $errorDetailsObject.message
+            }
+        }
+        catch {
+            $httpErrorObj.FriendlyMessage = $httpErrorObj.ErrorDetails
+        }
+        Write-Output $httpErrorObj
+    }
+}
+#endregion functions
+
+#region lookup
+try {
     # Create authorization headers with HelloID API key
-    $pair = "$apiKey" + ":" + "$apiSecret"
+    $actionMessage = "creating authorization headers with HelloID API key"
+    Write-Information $actionMessage
+
+    $pair = "$($apiKey):$($apiSecret)"
     $bytes = [System.Text.Encoding]::ASCII.GetBytes($pair)
     $base64 = [System.Convert]::ToBase64String($bytes)
     $key = "Basic $base64"
-    $headers = @{"authorization" = $Key}
-    # Define specific endpoint URI
-    if($PortalBaseUrl.EndsWith("/") -eq $false){
-        $PortalBaseUrl = $PortalBaseUrl + "/"
-    }    
+    $headers = @{"authorization" = $Key }
 
-    $uri = ($PortalBaseUrl +"api/v1/selfservice/products")
-    $response = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers -ContentType "application/json" -Verbose:$false
-    $products = $response | Sort-Object -Property Name
+    Write-Information "Created authorization headers with HelloID API key"
+
+    $actionMessage = "retrieving all products from HelloID"
+    Write-Information $actionMessage
+
+    $uri = ($baseUrl + "/api/v1/products")
+    $response = Invoke-HelloIDRestMethod -Method Get -Uri $uri -Headers $headers -ContentType "application/json" -Verbose:$false -UsePaging $true
+    $products = $response | Sort-Object -Property name
 
     $productCount = @($products).Count
-    Write-information "Products found: $productCount"
+    Write-Information "Products found: $productCount"
 
-    if($productCount -gt 0){
-        foreach($p in $products) {
-            $c =  $p.categories -join ", "
-            $returnObject = @{Guid = $p.selfServiceProductGUID; Name = $p.Name; ManagedByGroup = $p.managedByGroupName; categories = $c}
-            Write-output $returnObject
+    if ($productCount -gt 0) {
+        foreach ($p in $products) {
+            $p = Invoke-HelloIDRestMethod -Method Get -Uri ($uri + "/$($p.productId)") -Headers $headers -ContentType "application/json" -Verbose:$false
+            $categories = $p.categories.name -join ", "
+            $returnObject = @{Guid = $p.productId; Name = $p.name; ResourceOwnerGroupName = $p.resourceOwnerGroup.name; ResourceOwnerGroupGuid = $p.resourceOwnerGroup.id; Categories = $categories }
+            Write-Output $returnObject
         }
-    } else {
-        Return
     }
-} catch {
-    Write-error "Searching for products. Error: $($_.Exception.Message)"
+    else {
+        return
+    }
+}
+catch {
+    $ex = $_
+    if ($ex.Exception.GetType().FullName -eq "Microsoft.PowerShell.Commands.HttpResponseException" -or
+        $ex.Exception.GetType().FullName -eq "System.Net.WebException") {
+        $errorObj = Resolve-HelloIDError -ErrorObject $ex
+        Write-Warning "Error at Line [$($errorObj.ScriptLineNumber)]: $($errorObj.Line). Error: $($errorObj.ErrorDetails)"
+        Write-Error "Error $($actionMessage). Error: $($errorObj.FriendlyMessage)"
+    }
+    else {
+        Write-Warning "Error at Line [$($ex.InvocationInfo.ScriptLineNumber)]: $($ex.InvocationInfo.Line). Error: $($ex.Exception.Message)"
+        Write-Error "Error $($actionMessage). Error: $($ex.Exception.Message)"
+    }
     return
 }
+#endregion lookup
 '@ 
 $tmpModel = @'
-[{"key":"categories","type":0},{"key":"Guid","type":0},{"key":"Name","type":0},{"key":"ManagedByGroup","type":0}]
+[{"key":"Name","type":0},{"key":"Categories","type":0},{"key":"Guid","type":0},{"key":"ResourceOwnerGroupName","type":0},{"key":"ResourceOwnerGroupGuid","type":0}]
 '@ 
 $tmpInput = @'
 []
 '@ 
 $dataSourceGuid_0 = [PSCustomObject]@{} 
 $dataSourceGuid_0_Name = @'
-HID-generate-table-report-products-all-products
+report-helloid-self-service-product-owners | HelloID-Get-All-Products
 '@ 
-Invoke-HelloIDDatasource -DatasourceName $dataSourceGuid_0_Name -DatasourceType "4" -DatasourceInput $tmpInput -DatasourcePsScript $tmpPsScript -DatasourceModel $tmpModel -returnObject ([Ref]$dataSourceGuid_0) 
-<# End: DataSource "HID-generate-table-report-products-all-products" #>
+Invoke-HelloIDDatasource -DatasourceName $dataSourceGuid_0_Name -DatasourceType "4" -DatasourceInput $tmpInput -DatasourcePsScript $tmpPsScript -DatasourceModel $tmpModel -DataSourceRunInCloud "True" -returnObject ([Ref]$dataSourceGuid_0) 
+<# End: DataSource "report-helloid-self-service-product-owners | HelloID-Get-All-Products" #>
 <# End: HelloID Data sources #>
 
-<# Begin: Dynamic Form "HID - Report - Self Service product owners" #>
+<# Begin: Dynamic Form "Report - HelloID self service product owners" #>
 $tmpSchema = @"
-[{"templateOptions":{},"type":"markdown","summaryVisibility":"Hide element","body":"Please select the Self Service product in order to see the configured product owners (users). There are different export options available on the server running the HelloID Agent.","requiresTemplateOptions":false,"requiresKey":false,"requiresDataSource":false},{"key":"selectedProduct","templateOptions":{"label":"Select product","required":true,"grid":{"columns":[{"headerName":"Name","field":"Name"},{"headerName":"Categories","field":"categories"},{"headerName":"Managed By Group","field":"ManagedByGroup"}],"height":300,"rowSelection":"single"},"dataSourceConfig":{"dataSourceGuid":"$dataSourceGuid_0","input":{"propertyInputs":[]}},"useFilter":true,"useDefault":false},"type":"grid","summaryVisibility":"Show","requiresTemplateOptions":true,"requiresKey":true,"requiresDataSource":true},{"key":"grid","templateOptions":{"label":"Product owners","required":false,"grid":{"columns":[{"headerName":"Username","field":"username"},{"headerName":"Email","field":"email"},{"headerName":"First Name","field":"firstName"},{"headerName":"Lastname","field":"lastname"}],"height":300,"rowSelection":"single"},"dataSourceConfig":{"dataSourceGuid":"$dataSourceGuid_1","input":{"propertyInputs":[{"propertyName":"selectedProduct","otherFieldValue":{"otherFieldKey":"selectedProduct"}}]}},"useFilter":true,"useDefault":false},"type":"grid","summaryVisibility":"Hide element","requiresTemplateOptions":true,"requiresKey":true,"requiresDataSource":true},{"key":"exportOptions","templateOptions":{"label":"Export options (local export on HelloID Agent server)","useObjects":true,"options":[{"value":"none","label":"Export nothing"},{"value":"selected","label":"Export selected product"},{"value":"all","label":"Export all products"}],"required":true},"type":"radio","defaultValue":"","summaryVisibility":"Show","textOrLabel":"label","requiresTemplateOptions":true,"requiresKey":true,"requiresDataSource":false}]
+[{"templateOptions":{},"type":"markdown","summaryVisibility":"Hide element","body":"Please select the Self Service product in order to see the configured product owners (users).","requiresTemplateOptions":false,"requiresKey":false,"requiresDataSource":false},{"key":"selectedProduct","templateOptions":{"label":"Select product","required":true,"grid":{"columns":[{"headerName":"Name","field":"Name"},{"headerName":"Categories","field":"Categories"},{"headerName":"Resource Owner Group Name","field":"ResourceOwnerGroupName"}],"height":300,"rowSelection":"single"},"dataSourceConfig":{"dataSourceGuid":"$dataSourceGuid_0","input":{"propertyInputs":[]}},"useFilter":true,"useDefault":false,"allowCsvDownload":false},"type":"grid","summaryVisibility":"Show","requiresTemplateOptions":true,"requiresKey":true,"requiresDataSource":true},{"key":"productOwners","templateOptions":{"label":"Product owners","required":false,"grid":{"columns":[{"headerName":"Username","field":"username"},{"headerName":"Email","field":"email"},{"headerName":"First Name","field":"firstName"},{"headerName":"Last Name","field":"lastName"}],"height":300,"rowSelection":"single"},"dataSourceConfig":{"dataSourceGuid":"$dataSourceGuid_1","input":{"propertyInputs":[{"propertyName":"selectedProduct","otherFieldValue":{"otherFieldKey":"selectedProduct"}}]}},"useFilter":true,"useDefault":false,"allowCsvDownload":true},"type":"grid","summaryVisibility":"Show","requiresTemplateOptions":true,"requiresKey":true,"requiresDataSource":true},{"key":"textInput","templateOptions":{"label":"Reporting only","required":true,"minLength":1,"readonly":true},"type":"input","summaryVisibility":"Show","requiresTemplateOptions":true,"requiresKey":true,"requiresDataSource":false}]
 "@ 
 
 $dynamicFormGuid = [PSCustomObject]@{} 
 $dynamicFormName = @'
-HID - Report - Self Service product owners
+Report - HelloID self service product owners
 '@ 
 Invoke-HelloIDDynamicForm -FormName $dynamicFormName -FormSchema $tmpSchema  -returnObject ([Ref]$dynamicFormGuid) 
 <# END: Dynamic Form #>
@@ -525,6 +851,8 @@ foreach($category in $delegatedFormCategories) {
     try {
         $uri = ($script:PortalBaseUrl +"api/v1/delegatedformcategories/$category")
         $response = Invoke-RestMethod -Method Get -Uri $uri -Headers $script:headers -ContentType "application/json" -Verbose:$false
+        $response = $response | Where-Object {$_.name.en -eq $category}
+        
         $tmpGuid = $response.delegatedFormCategoryGuid
         $delegatedFormCategoryGuids += $tmpGuid
         
@@ -550,12 +878,12 @@ $delegatedFormCategoryGuids = (ConvertTo-Json -InputObject $delegatedFormCategor
 <# Begin: Delegated Form #>
 $delegatedFormRef = [PSCustomObject]@{guid = $null; created = $null} 
 $delegatedFormName = @'
-HID - Report - Self Service product owners
+Report - HelloID self service product owners
 '@
 $tmpTask = @'
-{"name":"HID - Report - Self Service product owners","script":"$VerbosePreference = \"SilentlyContinue\"\r\n$InformationPreference = \"Continue\"\r\n$WarningPreference = \"Continue\"\r\n\r\n# variables configured in form\r\n$exportOptions = $form.exportOptions\r\n$selectedProduct = $form.selectedProduct\r\n\r\n\r\ntry {\r\n    #$selectedProductJson = $selectedProduct | ConvertFrom-Json\r\n    $selectedGuid = $selectedProduct.Guid\r\n    \r\n    if($HIDreportFolder.EndsWith(\"\\\") -eq $false){\r\n        $HIDreportFolder = $HIDreportFolder + \"\\\"\r\n    }\r\n    $timeStamp = $(get-date -f yyyyMMddHHmmss)\r\n    $exportFile = $HIDreportFolder + \"_SelfServiceProductOwnerReport\" + $timeStamp + \".csv\"\r\n\r\n    \r\n    #HelloID variables\r\n    $apiKey = $portalApiKey\r\n    $apiSecret = $portalApiSecret\r\n    \r\n    # Create authorization headers with HelloID API key\r\n    $pair = \"$apiKey\" + \":\" + \"$apiSecret\"\r\n    $bytes = [System.Text.Encoding]::ASCII.GetBytes($pair)\r\n    $base64 = [System.Convert]::ToBase64String($bytes)\r\n    $key = \"Basic $base64\"\r\n    $headers = @{\"authorization\" = $Key}\r\n    # Define specific endpoint URI\r\n    if($PortalBaseUrl.EndsWith(\"/\") -eq $false){\r\n        $PortalBaseUrl = $PortalBaseUrl + \"/\"\r\n    }\r\n    \r\n    # Lets get all HelloID Users\r\n    $hidUsers = $null\r\n    $skip = 0\r\n    $take = 100\r\n    $userCount = 1  #fake initial user count to get into the loop\r\n    \r\n    while($userCount -gt 0) {        \r\n        $tmpUsers = $null\r\n        $uri = ($PortalBaseUrl +\"api/v1/users?enabled=true\u0026skip=$skip\u0026take=$take\")\r\n        $tmpUsers = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers -ContentType \"application/json\" -Verbose:$false\r\n        \r\n        $skip += $take\r\n        $userCount = @($tmpUsers).Count\r\n        $hidUsers += $tmpUsers\r\n    }\r\n    $userCount = @($hidUsers).Count\r\n    \r\n    # Create hasTable with all HelloID users\r\n    $hidUserHashtable = @{}\r\n    foreach($hidUser in $hidUsers){\r\n        $null = $hidUserHashtable.Add($hidUser.userGUID, $hidUser)\r\n    }\r\n    \r\n    # Get all required HelloID products\r\n    $uri = ($PortalBaseUrl +\"api/v1/selfservice/products\")\r\n    $allProducts = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers -ContentType \"application/json\" -Verbose:$false \r\n    $productCount = @($allProducts).Count\r\n    \r\n    switch($exportOptions) {\r\n        \"selected\" {\r\n            $products = $allProducts | Where-object {$_.selfServiceProductGUID -eq $selectedGuid}\r\n            break;\r\n        }        \r\n        \"all\" {\r\n            $products = $allProducts\r\n            break;\r\n        }\r\n        \r\n        \"none\" {\r\n            $products = $null\r\n            break;\r\n        }\r\n    }\r\n    \r\n    if([string]::IsNullOrEmpty($products))\r\n    {\r\n        $productCount = $null\r\n    } else {\r\n        $productCount = @($products).Count        \r\n        Write-Information \"Product count: $productCount\"\r\n    }\r\n    \r\n    $exportData = @()\r\n    if ($productCount -gt 0) {\r\n        foreach($p in $products) {                        \r\n            $groupName = $p.managedByGroupName\r\n            if([string]::IsNullOrEmpty($groupName) -eq $false) {\r\n                $uri = ($PortalBaseUrl +\"api/v1/groups/$groupName\")\r\n                $response = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers -ContentType \"application/json\" -Verbose:$false \r\n                $groupMembers = $response.users\r\n    \r\n                # get user details from hashtable based on userGUID\r\n                foreach($u in $groupMembers) {\r\n                    $exportData += [pscustomobject]@{\r\n                        \"productName\" = $p.name;\r\n                        \"productCategries\" = ($p.categories -join \", \");\r\n                        \"groupName\" = $groupName;\r\n                        \"userDomain\" = $hidUserHashtable.$u.source;\r\n                        \"userName\" = $hidUserHashtable.$u.userName;\r\n                        \"firstName\" = $hidUserHashtable.$u.firstName;\r\n                        \"lastName\" = $hidUserHashtable.$u.lastName;\r\n                        \"email\" = $hidUserHashtable.$u.contactEmail;\r\n                    }                    \r\n                }\r\n            }\r\n        }\r\n        $exportCount = @($exportData).Count        \r\n        Write-Information \"Export row count: $exportCount\"\r\n        \r\n        $exportData = $exportData | Sort-Object -Property productName, userName\r\n        $exportData | Export-Csv -Path $exportFile -Delimiter \";\" -NoTypeInformation\r\n        \r\n        Write-Information \"Report [$exportFile] containing $exportCount records created successfully\"\r\n        $Log = @{\r\n            Action            = \"Undefined\" # optional. ENUM (undefined = default) \r\n            System            = \"ActiveDirectory\" # optional (free format text) \r\n            Message           = \"Report [$exportFile] containing $exportCount records created successfully\" # required (free format text) \r\n            IsError           = $false # optional. Elastic reporting purposes only. (default = $false. $true = Executed action returned an error) \r\n            TargetDisplayName = $exportFile # optional (free format text) \r\n            TargetIdentifier  = \"\" # optional (free format text) \r\n        }\r\n        #send result back  \r\n        Write-Information -Tags \"Audit\" -MessageData $log        \r\n    \r\n    }\r\n} catch {    \r\n    Write-Error \"Could not export Self Service product owner report. Error: $($_.Exception.Message)\"\r\n    $Log = @{\r\n        Action            = \"Undefined\" # optional. ENUM (undefined = default) \r\n        System            = \"ActiveDirectory\" # optional (free format text) \r\n        Message           = \"Failed to export Self Service product owner report\" # required (free format text) \r\n        IsError           = $true # optional. Elastic reporting purposes only. (default = $false. $true = Executed action returned an error) \r\n        TargetDisplayName = $exportFile # optional (free format text) \r\n        TargetIdentifier  = \"\" # optional (free format text) \r\n    }\r\n    #send result back  \r\n    Write-Information -Tags \"Audit\" -MessageData $log\r\n}","runInCloud":false}
+{"name":"Report - HelloID self service product owners","script":"# No tasks are performed","runInCloud":false}
 '@ 
 
-Invoke-HelloIDDelegatedForm -DelegatedFormName $delegatedFormName -DynamicFormGuid $dynamicFormGuid -AccessGroups $delegatedFormAccessGroupGuids -Categories $delegatedFormCategoryGuids -UseFaIcon "True" -FaIcon "fa fa-info-circle" -task $tmpTask -returnObject ([Ref]$delegatedFormRef) 
+Invoke-HelloIDDelegatedForm -DelegatedFormName $delegatedFormName -DynamicFormGuid $dynamicFormGuid -AccessGroups $delegatedFormAccessGroupGuids -Categories $delegatedFormCategoryGuids -UseFaIcon "True" -FaIcon "fa fa-list" -task $tmpTask -returnObject ([Ref]$delegatedFormRef) 
 <# End: Delegated Form #>
 

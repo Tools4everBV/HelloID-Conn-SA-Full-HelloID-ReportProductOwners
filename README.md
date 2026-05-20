@@ -1,56 +1,61 @@
-<!-- Description -->
+# HelloID-Conn-SA-Full-HelloID-ReportProductOwners
+
+| :information_source: Information                                                                                                                                                                                                                                                                                                                                                          |
+|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| This repository contains the connector and configuration code only. The implementer is responsible for acquiring the connection details such as username, password, certificate, etc. You might even need to sign a contract or agreement with the supplier before implementing this connector. Please contact the client's application manager to coordinate the connector requirements. |
+
 ## Description
+_HelloID-Conn-SA-Full-HelloID-ReportProductOwners_ is a template designed for use with HelloID Service Automation (SA) Delegated Forms. It can be imported into HelloID and customized according to your requirements. 
+
 This HelloID Service Automation Delegated Form provides a report containing the members of a HelloID Self Service product owner group. The following options are available:
  1. Select one of the available HelloID Self Service Products
- 2. The members of the Resource Owner group are shown
- 3. Export to a local CSV file on the HelloID Agent server is possible for the selected product or all of the available products
+ 2. The members of the Resource Owner group are shown that are not disabled or deleted
+ 3. Download the report data to CSV format
 
-## Versioning
-| Version | Description | Date |
-| - | - | - |
-| 1.0.2   | Added version number and updated code for SA-agent and auditlogging | 2022/08/03  |
-| 1.0.1   | Added version number and updated all-in-one script | 2021/12/13  |
-| 1.0.0   | Initial release | 2020/09/08  |
+## Getting started
+### Requirements
 
-<!-- TABLE OF CONTENTS -->
-## Table of Contents
-* [Description](#description)
-* [All-in-one PowerShell setup script](#all-in-one-powershell-setup-script)
-  * [Getting started](#getting-started)
-* [Post-setup configuration](#post-setup-configuration)
+- **HelloID API Key and Secret**:<br>
+  API credentials are provided automatically when running the script inside HelloID. Ensure that API credentials are generated and saved in the HelloID Admin Panel beforehand.
 
-## All-in-one PowerShell setup script
-The PowerShell script "createform.ps1" contains a complete PowerShell script using the HelloID API to create the complete Form including user defined variables, tasks and data sources.
+### Connection settings
 
-_Please note that this script asumes none of the required resources do exists within HelloID. The script does not contain versioning or source control_
+The following built-in system variables are used by the connector.
 
-### Getting started
-Please follow the documentation steps on [HelloID Docs](https://docs.helloid.com/hc/en-us/articles/360017556559-Service-automation-GitHub-resources) in order to setup and run the All-in one Powershell Script in your own environment.
+| Setting         | Description                                                       | Mandatory |
+|-----------------|-------------------------------------------------------------------|-----------|
+| portalBaseUrl   | Base URL of the HelloID portal.                                   | Yes       |
+| portalApiKey    | API Key for accessing HelloID Self Service products and users.    | Yes       |
+| portalApiSecret | API Secret for accessing HelloID Self Service products and users. | Yes       |
 
-## Post-setup configuration
-After the all-in-one PowerShell script has run and created all the required resources. The following items need to be configured according to your own environment
- 1. Update the following [user defined variables](https://docs.helloid.com/hc/en-us/articles/360014169933-How-to-Create-and-Manage-User-Defined-Variables)
-<table>
-  <tr><td><strong>Variable name</strong></td><td><strong>Example value</strong></td><td><strong>Description</strong></td></tr>
-  <tr><td>HIDinternalApiKey</td><td>Welkom01!</td><td>API Key of the HelloID portal used to read HelloID Self Service products and users</td></tr>
-  <tr><td>HIDinternalApiSecret</td><td>Welkom01!</td><td>API Secret of the HelloID portal used to read HelloID Self Service products and users</td></tr>
-  <tr><td>HIDreportFolder</td><td>C:\HIDreports\</td><td>Local folder on HelloID Agent server for exporting CSV reports</td></tr>
-</table>
+## Remarks
 
-## Manual resources
-This Delegated Form uses the following resources in order to run
+### CSV Download Feature
+- **Client-Side Download**: The form includes a CSV download button that allows users to export the report data directly from their browser without requiring server-side file generation.
 
-### Powershell data source 'HID-generate-table-report-products-all-products'
-This Powershell data source uses the HelloID API the receive all configured HelloID Products. It uses an API key and API secret specified as HelloID user defined variable named _"HIDinternalApiKey"_ and _"HIDinternalApiSecret"_.
+### No Task Actions
+- **Report Only**: This delegated form is designed for reporting purposes only and does not perform any actions on the accounts. The task script is a placeholder that performs no operations.
 
-### Powershell data source 'HID-generate-table-report-products-get-product-owners'
-This Powershell data source uses the HelloID API the receive all HelloID users configured as resource owner of the selected HelloID product.
+## Development resources
 
-### Delegated form task 'HID - Report - Self Service product owners'
-This delegated form task runs the same HelloID API calls as the PowerShell data source and export the data to a local CSV file if selected in the form.
+### API endpoints
+
+The following endpoints are used by the connector:
+
+| Endpoint              | Method | Description                                      |
+|-----------------------|--------|--------------------------------------------------|
+| /api/v1/products      | GET    | Retrieve all HelloID products                    |
+| /api/v1/products/{id} | GET    | Retrieve specific HelloID product                |
+| /api/v1/groups/{id}   | GET    | Retrieve group details for resource owner groups |
+| /api/v1/users         | GET    | Retrieve user details for resource owners        |
+
+### API documentation
+
+For more information, refer to the [HelloID API documentation](https://apidocs.helloid.com/).
 
 ## Getting help
-_If you need help, feel free to ask questions on our [forum](https://forum.helloid.com/forum/helloid-connectors/service-automation/644-helloid-sa-helloid-report-product-owners)_
+> :bulb: **Tip:**  
+> _For more information on Delegated Forms, please refer to our [documentation](https://docs.helloid.com/en/service-automation/delegated-forms.html) pages_.
 
-## HelloID Docs
+## HelloID docs
 The official HelloID documentation can be found at: https://docs.helloid.com/
