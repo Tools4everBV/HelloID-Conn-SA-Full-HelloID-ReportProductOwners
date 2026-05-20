@@ -5,7 +5,7 @@
                             },
         "type":  "markdown",
         "summaryVisibility":  "Hide element",
-        "body":  "Please select the Self Service product in order to see the configured product owners (users). There are different export options available on the server running the HelloID Agent.",
+        "body":  "Please select the Self Service product in order to see the configured product owners (users).",
         "requiresTemplateOptions":  false,
         "requiresKey":  false,
         "requiresDataSource":  false
